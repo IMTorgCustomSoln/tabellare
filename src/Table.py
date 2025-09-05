@@ -13,17 +13,30 @@ import arelle
 from arelle.api.Session import Session
 from arelle.logging.handlers.StructuredMessageLogHandler import StructuredMessageLogHandler
 from arelle.RuntimeOptions import RuntimeOptions
+import arelle.Cntlr
 from arelle.ModelXbrl import ModelXbrl
 
 import xml.etree.ElementTree as ET
 from lxml import etree
 
+import pandas as pd
+from tabulate import tabulate
+from openpyxl import Workbook
+
 from pathlib import Path
 import io
 import os
+import sys
 import zipfile
 import copy
 import datetime
+
+
+plugin_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, plugin_dir)
+
+
+
 
 
 class Table:
@@ -35,7 +48,7 @@ class Table:
         * session.models() contains the doc collection
     """
 
-    supported_suffixes = ['.xsd', '.xbrl', '.xbrli']
+    supported_suffixes = ['.xml','.xsd','.xbrl','.xbrli']
     schema_suffix = supported_suffixes[:1]
     instance_suffix = supported_suffixes[1:]
 
@@ -43,23 +56,28 @@ class Table:
         #initialize
         self.options = RuntimeOptions(**options)
         self.name = name
-        filepath = Path(filepath)
-        if filepath.is_file() and filepath.suffix in Table.instance_suffix:
-            #instance provided
-            self.xbrl_model = self.load_xbrl(filepath)
-        elif filepath.is_file() and filepath.suffix in Table.schema_suffix:
-            #taxonomy provided
-            self.xbrl_model = self.load_xbrl(filepath)
-        else:
-            #apply default taxonomy
-            self.xbrl_model = self.create_default_schema()
-        self.fact_rows = []
+        self.xbrl_model = None
+        self.virtual_fact_df = pd.DataFrame()
         self.constraints = {}
+        if filepath:
+            filepath = Path(filepath)
+        else:
+            filepath = Path(self.options.entrypointFile)
+        #instance provided
+        if filepath.is_file() and filepath.suffix in Table.instance_suffix:
+            self.xbrl_model = self.load_xbrl(filepath)
+        #taxonomy provided
+        elif filepath.is_file() and filepath.suffix in Table.schema_suffix:
+            self.xbrl_model = self.load_xbrl(filepath)
+        #apply default taxonomy
+        else:
+            self.xbrl_model = self.create_default_schema()
+
 
     def __repr__(self):
-        pass    
+        return type(self)
 
-    # SETTERS
+    # CREATE / SETTERS
 
     def validate_xbrl(self, model_xbrls):
         """Validate XBRL string as either instance or taxonomy.  All
@@ -116,7 +134,7 @@ class Table:
 
         """
         #prepare options
-        self.options.entrypointFile = str(filepath)  #filelike_content
+        self.options.entrypointFile = str(filepath.resolve())  #filelike_content
         self.options.validate = True
         #run
         with Session() as session:
@@ -132,7 +150,7 @@ class Table:
         #TODO: perform testing on each step
         """
         #checks
-        if not Path(instance_path).suffix in ['.xbrl', '.ixbrl']:
+        if not Path(instance_path).suffix in ['.xml','.xbrl','.ixbrl']:
             raise Exception(f'must provide a path for the new instance doc')
         if Path(self.options.entrypointFile).suffix != '.xsd':
             raise Exception(f'options entrypointFile suffix must be .xsd')
@@ -203,6 +221,16 @@ class Table:
                 <element name="ExampleConcept" type="xbrli:monetaryItemType" substitutionGroup="xbrl:item"/>
             </schema>
             """
+            controller = arelle.Cntlr.Cntlr()
+            model_manager = controller.modelManager
+            xbrl_model = arelle.ModelXbrl.create(
+                model_manager,
+                initialXml=schema_content,
+                isEntry=True  #indicates this is an entry point document
+                )
+            if xbrl_model:
+                print("XBRL document successfully loaded from string.")
+                self.validate_xbrl([xbrl_model])
         else:
             #TODO:review creation steps and compare with above^^^ method: create_instance_from_taxonomy()
             #add ns definitions for the schema and instance
@@ -235,10 +263,66 @@ class Table:
                 text="10000.50",
             )
             schema_content = '^^^WTF'
-        return schema_content
+        return xbrl_model
+    
+    def add_taxonomy_concept(self, data):
+        """..."""
+        #checks
+        if self.get_instance() == True:
+            raise Exception(f'cannot add concept once instance is loaded.')
+        if self.get_taxonomy() == True:
+            print('taxonomy will be re-created with new concept')
+        #run
+        #virtual_file = self.create_virtual_excel_file(data)
+        with Session() as session:
+            #enable the custom plugin
+            session.pluginManager.addPluginSource(plugin_dir)
+            session.pluginManager.enablePlugin("my_excel_plugin")
+            #run the arelle command using the custom virtual option
+            #the '--loadFromExcelVirtual' option is defined in your plugin
+            session.run(
+                args=["--loadFromExcelVirtual"],
+                #the plugin will override the file handling
+                file="memory:///my_taxonomy.xlsx",
+                #the plugin will set the saveDTS, but you can be explicit
+                saveDTS="example"
+            )
+            #after running, the taxonomy files (example-schema.xsd, etc.)
+            #will be saved in your script's working directory.
+            print('taxonomy files created successfully.')
+
+            #self.xbrl_model = taxonomy_dts
+            return True
+
+
     
     # GETTERS
 
+    def get_model_by_type(self, session, type=2, multiple_documents=False):
+        """Get model(s) by type.
+        
+        Note:
+            Typical types include:
+            * SCHEMA (2): an XBRL schema document
+            * LINKBASE (3): an XBRL linkbase document
+            * INSTANCE (4): an XBRL instance document
+            * INLINEXBRL (5): an inline XBRL instance document
+        """
+        selected_models = []
+        xbrl_models = [
+            mdl for mdl in session.get_models()
+                if mdl.uri == self.options.entrypointFile
+                and mdl.modelDocument.type == type
+            ]
+        if multiple_documents:
+            if len(xbrl_models) == 1:
+                selected_models = xbrl_models[0]
+            else:
+                raise Exception(f'more than one primary xbrl_models')
+        else:
+            selected_models.extend(xbrl_models)
+        return selected_models
+            
     def get_metadata(self):
         """Get the xbrl model metadata.
         
@@ -297,6 +381,17 @@ class Table:
                 schema_documents = etree.tostring(schema_root, pretty_print=True, encoding='unicode')
         return schema_documents
     
+    def get_constraints(self):
+        """"Run teh constraint function rules and get results."""
+        checks = {}
+        for key, func in self.constraints.items():
+            checks[key] = func(self)
+        results = {
+            'all': all(checks),
+            'failed': [k for k,v in checks.items() if v==False]
+        }
+        return results
+
     def get_facts(self):
         """Get xbrl instance facts.
         
@@ -306,10 +401,85 @@ class Table:
             print( facts[0].value )
             print( facts[0].contextID )
         """
+        """
+        Assume:
+            #define standard XBRL label and reference roles
+            label_role_standard = 'http://www.xbrl.org/2003/role/label'
+            documentation_role = 'http://www.xbrl.org/2003/role/documentation'
+            example_text_role = 'http://www.xbrl.org/2009/role/exampleTest'
+            #you may need to define custom label and reference roles from your taxonomy
+            #for example, if your custom taxonomy has a special 'customLabel' role
+            custom_label_role = 'http://www.your-taxonomy.com/role/customLabel'
+        
+        """
+        #archive
+        #if self.xbrl_model:
+        #    return list(self.xbrl_model.facts)
+
+        #support functions
+        example_text_role = 'http://www.xbrl.org/2009/role/exampleTest'
+
+        def get_label_by_role(concept, role):
+            """Helper function to get a label for a concept by its role and language."""
+            label_relationship = concept.modelXbrl.relationshipSet('http://www.xbrl.org/2003/arcrole/concept-label').fromModelObject(concept)
+            for rel in label_relationship:
+                if rel.linkrole == role and rel.toModelObject.xmlLang == 'en':
+                    return rel.toModelObject.text
+            return "No label found"
+        
+        def get_reference_by_role(concept, role):
+            """Helper functoin to get documenation or example text for a concept by its role."""
+            reference_relationship = concept.modelXbrl.relationshipSet('http://www.xbrl.org/2003/arcrole/concept-reference').fromModelObject(concept)
+            reference_text = ""
+            for rel in reference_relationship:
+                if rel.linkrole == role:
+                    for part in rel.toModelObject.modelReferenceParts:
+                        reference_text += part.text + " "
+            return reference_text.strip() if reference_text else "No reference found"
+        
+        #main method
+        fact_items = []
         if self.xbrl_model:
-            return list(self.xbrl_model.facts)
+            if len(self.xbrl_model.facts) > 0:
+                for fact in self.xbrl_model.facts:
+                    concept = fact.concept
+                    if concept:
+                        fact_item = {}
+                        #get the label relationship set for the concept
+                        label_relationship = self.xbrl_model.relationshipSet('http://www.xbrl.org/2003/arcrole/concept-label').fromModelObject(concept)
+                        #get the documentation relationship set
+                        documentation_relationship = self.xbrl_model.relationshipSet('http://www.xbrl.org/2003/arcrole/concept-reference').fromModelObject(concept)
+                        label = ""
+                        documentation = ""
+                        #extract the standard label
+                        for rel in label_relationship:
+                            if rel.toModelObject.role == "http://www.xbrl.org/2003/role/label":    #you can specify other label roles if your custom taxonomy has them, such as role="http://www.xbrl.org/2003/role/verboseLabel"
+                                label = rel.toModelObject.text
+                                break
+                        #extract the documentation
+                        for rel in documentation_relationship:
+                            if rel.toModelObject.role == "http://www.xbrl.org/2003/role/documentation":
+                                documentation = rel.toModelObject.text
+                                break
+                        fact_item = {
+                            'fact': fact,
+                            'concept': concept,
+                            'label': label,
+                            'doc': documentation,
+                            'example': get_reference_by_role(concept, example_text_role)
+                        }
+                        fact_items.append(fact_item)
+            else:
+                raise Exception(f'xbrl_model has no facts')
+        else:
+            raise Exception(f'xbrl_model not loaded')
+        return fact_item
 
     # EXPORT
+
+    def print(self):
+        """...."""
+        pass
       
     def to_file(self, filepath):
         """Export Instance and DTS package to filepath.
@@ -392,21 +562,3 @@ class Taxonomy(Table):
                     print(f"Concept: {concept.name}, Label: {label}")
                 else:
                     print(f"Concept: {concept.name}, Label: No label found for role '{label_role}' and language '{label_lang}'")
-
-
-class Taccount(Table):
-    """T-account class
-
-    TODO:godley table, or another?
-    
-    Needs:
-        * crud rows
-        * crud constraints to ensure compliance
-        * display
-        * link with other T-accounts for quadruple accounting
-    """
-
-    def __init__(self, options, name, path_or_str=None):
-        super().__init__(options, name, path_or_str)
-
-        

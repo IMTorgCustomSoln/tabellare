@@ -1,6 +1,57 @@
+#!/usr/bin/env python3
+"""
+
+Utility functions
+
+"""
+
+__author__ = "Jason Beach"
+__version__ = "0.1.0"
+__license__ = "AGPL-3.0"
+
+
 import json
 from lxml import etree
 import xml.etree.ElementTree as ET
+
+import json
+import io
+from openpyxl import Workbook
+
+
+def create_virtual_excel_file(self, data):
+    """Creates an Excel file in-memory with the necessary sheets for a taxonomy."""
+    wb = Workbook()
+    #create the DTS sheet
+    dts_sheet = wb.active
+    dts_sheet.title = 'DTS'
+    dts_sheet.cell(row=1, column=1, value="schema")
+    dts_sheet.cell(row=2, column=1, value="example-schema.xsd")
+    dts_sheet.cell(row=2, column=2, value="http://www.example.com/example_ns")
+    dts_sheet.cell(row=2, column=3, value="example")
+    dts_sheet.cell(row=3, column=1, value="labelLinkbase")
+    dts_sheet.cell(row=3, column=2, value="example-labels.xml")
+
+    #create the Concepts sheet
+    concepts_sheet = wb.create_sheet('Concepts')
+    concepts_sheet.cell(row=1, column=1, value="name")
+    concepts_sheet.cell(row=1, column=2, value="periodType")
+    concepts_sheet.cell(row=1, column=3, value="balance")
+    concepts_sheet.cell(row=1, column=4, value="type")
+    concepts_sheet.cell(row=1, column=5, value="label(en)")
+
+    concepts_sheet.cell(row=2, column=1, value="example:ExampleConcept")
+    concepts_sheet.cell(row=2, column=2, value="duration")
+    concepts_sheet.cell(row=2, column=3, value="none")
+    concepts_sheet.cell(row=2, column=4, value="xbrli:stringItemType")
+    concepts_sheet.cell(row=2, column=5, value="Example Concept")
+
+    #save the workbook to a virtual file
+    virtual_file = io.BytesIO()
+    wb.save(virtual_file)
+    virtual_file.seek(0)
+    return virtual_file
+
 
 
 def are_xml_files_identical_lxml(file1_path, file2_path):

@@ -13,8 +13,8 @@ __license__ = "AGPL-3.0"
 from .Table import (
     Instance,
     Taxonomy,
-    Taccount
     )
+from .Taccount import Taccount
 
 import arelle
 from arelle.api.Session import Session

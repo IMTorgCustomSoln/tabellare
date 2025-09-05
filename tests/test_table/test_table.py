@@ -9,20 +9,53 @@ __version__ = "0.1.0"
 __license__ = "AGPL-3.0"
 
 
-from src.Table import TableFactory, Table
+from src.TableFactory import TableFactory
+from src.Table import Table
+
+import arelle
 
 import tempfile
 from pathlib import Path
 
 
-def test_table_create_from_taxonomy():
+def test_table_load_xsd_taxonomy():
+    taxonomy_path = './tests/test_table/data/HelloWorld.xsd'
+    working_dir = './tests/test_table/'
+    tblfactory = TableFactory(working_dir)
+    options = tblfactory.prepare_options( taxonomy_path )
+    table = Table(
+            options=options,
+            name='table_parent_class',
+            filepath=taxonomy_path
+        )
+    assert type(table.xbrl_model) == arelle.ModelXbrl.ModelXbrl
+    assert table.xbrl_model.modelDocument.type == 2
+
+def test_table_load_xbrl_instance():
+    taxonomy_path = './tests/test_table/data/HelloWorld.xml'
+    working_dir = './tests/test_table/'
+    tblfactory = TableFactory(working_dir)
+    options = tblfactory.prepare_options( taxonomy_path )
+    table = Table(
+            options=options,
+            name='table_parent_class',
+            filepath=taxonomy_path
+        )
+    assert type(table.xbrl_model) == arelle.ModelXbrl.ModelXbrl
+    assert table.xbrl_model.modelDocument.type == 4
+    assert len(table.xbrl_model.urlDocs.items()) == 6
+    assert len(table.xbrl_model.facts) == 12
+    assert len(table.get_facts) == 12
+
+def test_table_create_instance_from_taxonomy():
     """Create DTS from taxonomy to create instance."""
-    taxonomy_path = '/workspaces/Vba2Py_XBRL/tests/test_table/data/HelloWorld.xsd'
-    working_dir = '/workspaces/Vba2Py_XBRL/tests/test_table/'
+    taxonomy_path = './tests/test_table/data/HelloWorld.xsd'
+    working_dir = './tests/test_table/'
     tblfactory = TableFactory(working_dir)
     with tempfile.TemporaryDirectory() as temp_dir:
         tmp_instance_path = Path(temp_dir) / 'temp.xbrl'
-        options = tblfactory.prepare_options(tmp_instance_path)
+        tmp_instance_path.resolve().touch()
+        options = tblfactory.prepare_options(taxonomy_path)
         table = Table(
             options=options,
             name='table_parent_class',
@@ -36,24 +69,11 @@ def test_table_create_from_taxonomy():
     assert type( table.get_instance() ) == str
     assert type( table.get_schema(as_string=True) ) == str
 
-def test_table_load_xbrl():
-    logfile_dir = '/workspaces/Vba2Py_XBRL/tests/test_table/logs'
-    tblfactory = TableFactory(logfile_dir)
-    with tempfile.TemporaryDirectory() as temp_dir:
-        tmp_instance_path = temp_dir / 'temp.xbrli'
-        tacct = tblfactory.create_xbrl_instance_table(tmp_instance_path)
-    assert True == True
-
-def test_table_load_xsd():
-    logfile_dir = '/workspaces/Vba2Py_XBRL/tests/test_table/logs'
-    tblfactory = TableFactory(logfile_dir)
-    with tempfile.TemporaryDirectory() as temp_dir:
-        tmp_instance_path = temp_dir / 'temp.xbrli'
-        tacct = tblfactory.create_xbrl_instance_table(tmp_instance_path)
-    assert True == True
 
 
 
+
+"""
 def test_instsance_class():
     logfile_dir = '/workspaces/Vba2Py_XBRL/tests/test_table/cache'
     tblfactory = TableFactory(logfile_dir)
@@ -74,11 +94,28 @@ def test_taxonomy_class():
     item1 = concepts.values()[0]
     item1.name, item1.namespaceURI
     assert True == True
+"""
 
-def test_taccount():
-    logfile_dir = '/workspaces/Vba2Py_XBRL/tests/test_table/logs'
-    tblfactory = TableFactory(logfile_dir)
-    with tempfile.TemporaryDirectory() as temp_dir:
-        tmp_instance_path = temp_dir / 'temp.xbrli'
-        tacct = tblfactory.create_xbrl_taccount_table(tmp_instance_path)
-    assert True == True
+
+
+def test_table_load_xsd_taxonomy():
+    taxonomy_path = './tests/test_table/data/HelloWorld.xsd'
+    working_dir = './tests/test_table/'
+    tblfactory = TableFactory(working_dir)
+    options = tblfactory.prepare_options( taxonomy_path )
+    table = Table(
+            options=options,
+            name='table_parent_class',
+            filepath=taxonomy_path
+        )
+    new_concept = {
+        'name': 'example:ExampleConcept',
+        'periodType': 'duration',
+        'balance': 'none',
+        'type': 'xbrli:stringItemType',
+        'label(en)': 'Example Concept'
+    }
+    check = table.add_concept(new_concept)
+    assert check == True
+    assert type(table.xbrl_model) == arelle.ModelXbrl.ModelXbrl
+    assert table.xbrl_model.modelDocument.type == 2

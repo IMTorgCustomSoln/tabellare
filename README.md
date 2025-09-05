@@ -11,6 +11,11 @@ uv run pytest
 
 ```
 
+```
+pytest tests/test_table/test_table.py::test_table_create_instance_from_taxonomy
+
+```
+
 
 # TODO
 
@@ -20,7 +25,7 @@ uv run pytest
   - ~~load: ...~~
   - display: ...
   - create: ...
-  - add transaction: ...
+  - add, update, delete facts: ...
   - ...
 * test simple
   - general data: ...
@@ -29,5 +34,6 @@ uv run pytest
   - sec: ...
 * test advanced
   - ffiec call report
-  - frb h8
+  - fof frb h8
   - sec json
+  - godley table
