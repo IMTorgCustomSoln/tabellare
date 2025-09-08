@@ -1,0 +1,23 @@
+{
+    "facts": [
+        {
+            "aspects": {
+                "concept": "us-gaap:Revenues",
+                "period": { "instant": "2024-12-31" },
+                "dimensions": {
+                    "ex:EntityNameAxis": "ACME Inc."
+                }
+            },
+            "unit": "usd",
+            "value": "1234567"
+        }
+    ],
+    "uri": "http://example.com/some_instance",
+    "dts": [
+        "https://www.xbrl.org/taxonomy/us-gaap-2024-12-31.xsd"
+    ],
+    "namespaces": {
+        "us-gaap": "http://fasb.org/us-gaap/2024-12-31",
+        "ex": "http://example.com/2024-12-31"
+    }
+}

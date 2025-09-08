@@ -1,0 +1,27 @@
+{
+    "documentInfo": {
+        "docType": "xbrl.json",
+        "version": "1.0",
+        "features": {}
+    },
+    "facts": [
+        {
+            "value": "12345678",
+            "dimensions": {
+                "concept": "example:EntityIdentifier",
+                "period": "2024-01-01"
+            }
+        },
+        {
+            "value": "1000000",
+            "decimals": "0",
+            "dimensions": {
+                "concept": "example:Cash",
+                "entity": "cik:12345",
+                "period": "2024-01-01",
+                "unit": "iso4217:USD"
+            }
+        }
+    ],
+  "links": []
+}

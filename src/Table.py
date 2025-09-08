@@ -32,8 +32,6 @@ import copy
 import datetime
 
 
-plugin_dir = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, plugin_dir)
 
 
 
@@ -48,9 +46,9 @@ class Table:
         * session.models() contains the doc collection
     """
 
-    supported_suffixes = ['.xml','.xsd','.xbrl','.xbrli']
-    schema_suffix = supported_suffixes[:1]
-    instance_suffix = supported_suffixes[1:]
+    schema_suffix = ['.xsd','.xml']
+    instance_xml_suffix = ['.xml','.xbrl','.xbrli']
+    instance_json_suffix = ['.json']
 
     def __init__(self, options, name, filepath=None):
         #initialize
@@ -64,8 +62,11 @@ class Table:
         else:
             filepath = Path(self.options.entrypointFile)
         #instance provided
-        if filepath.is_file() and filepath.suffix in Table.instance_suffix:
-            self.xbrl_model = self.load_xbrl(filepath)
+        if filepath.is_file():
+            if filepath.suffix in Table.instance_xml_suffix:
+                self.xbrl_model = self.load_xbrl(filepath)
+            elif filepath.suffix in Table.instance_json_suffix:
+                self.xbrl_model = self.load_json(filepath)
         #taxonomy provided
         elif filepath.is_file() and filepath.suffix in Table.schema_suffix:
             self.xbrl_model = self.load_xbrl(filepath)
@@ -143,6 +144,15 @@ class Table:
             xbrl_model = xbrl_models[0]
             self.validate_xbrl(xbrl_models)
         return xbrl_model
+    
+    def load_json(self, filepath=None):
+        """Load xbrl instance from json file."""
+        filepath = str( filepath.resolve() )
+        controller = arelle.Cntlr.Cntlr()
+        model_xbrl = controller.modelManager.load(filepath, isOim=True)
+        breakpoint()
+        controller.modelManager.validate() 
+        return True
     
     def create_instance_from_taxonomy(self, instance_path):
         """After XBRL is loaded with taxonomy, create the instance doc.
@@ -270,29 +280,39 @@ class Table:
         #checks
         if self.get_instance() == True:
             raise Exception(f'cannot add concept once instance is loaded.')
-        if self.get_taxonomy() == True:
+        if self.get_schema() == True:
             print('taxonomy will be re-created with new concept')
-        #run
-        #virtual_file = self.create_virtual_excel_file(data)
-        with Session() as session:
-            #enable the custom plugin
-            session.pluginManager.addPluginSource(plugin_dir)
-            session.pluginManager.enablePlugin("my_excel_plugin")
-            #run the arelle command using the custom virtual option
-            #the '--loadFromExcelVirtual' option is defined in your plugin
-            session.run(
-                args=["--loadFromExcelVirtual"],
-                #the plugin will override the file handling
-                file="memory:///my_taxonomy.xlsx",
-                #the plugin will set the saveDTS, but you can be explicit
-                saveDTS="example"
-            )
-            #after running, the taxonomy files (example-schema.xsd, etc.)
-            #will be saved in your script's working directory.
-            print('taxonomy files created successfully.')
 
-            #self.xbrl_model = taxonomy_dts
-            return True
+        from .utils import create_virtual_excel_file
+        import tempfile
+
+
+        excel_file_path = Path('./tests/test_table/data/dei-2023.xlsx').resolve()
+        output_xbrl_path = Path('./tests/test_table/cache/output.xbrl').resolve()
+        options = RuntimeOptions(
+            entrypointFile=str(excel_file_path),  # The file to process is the OIM-formatted XLSX file
+            plugins="loadFromExcel",  # Enable the loadFromOIM plugin to handle the XLSX input
+            internetConnectivity='online',  # Set the internet connectivity for fetching XBRL taxonomies
+            #pluginOptions={
+            #    'file': excel_file_path,
+            #    #'saveOIMinstance': str(output_xbrl_path), # Use the --saveOIMinstance argument to specify the output XBRL file
+            #}
+        )
+        with Session() as session:
+            '''
+            wb, virtual_file = create_virtual_excel_file(data).values()
+            with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+                wb.save(tmp)
+                excel_filepath = tmp.name
+            '''
+            breakpoint()
+            if not excel_file_path.is_file():
+                raise Exception('not a file')
+            xbrl_model = session.run(options)
+            breakpoint()
+            xbrl_model = session.get_models()
+            breakpoint()
+        return True
 
 
     
@@ -437,6 +457,18 @@ class Table:
                         reference_text += part.text + " "
             return reference_text.strip() if reference_text else "No reference found"
         
+        #TODO: determine the preferred method, above^^^ or below >>>
+
+        def get_documentation_by_role(xbrl_model, concept):
+            #get the documentation relationship set
+            documentation_relationship = xbrl_model.relationshipSet('http://www.xbrl.org/2003/arcrole/concept-reference').fromModelObject(concept)
+            #extract the documentation
+            for rel in documentation_relationship:
+                if rel.toModelObject.role == "http://www.xbrl.org/2003/role/documentation":   #you can specify other label roles if your custom taxonomy has them, such as role="http://www.xbrl.org/2003/role/verboseLabel"
+                    documentation = rel.toModelObject.text
+                    break
+            return documentation
+        
         #main method
         fact_items = []
         if self.xbrl_model:
@@ -445,35 +477,22 @@ class Table:
                     concept = fact.concept
                     if concept:
                         fact_item = {}
-                        #get the label relationship set for the concept
-                        label_relationship = self.xbrl_model.relationshipSet('http://www.xbrl.org/2003/arcrole/concept-label').fromModelObject(concept)
-                        #get the documentation relationship set
-                        documentation_relationship = self.xbrl_model.relationshipSet('http://www.xbrl.org/2003/arcrole/concept-reference').fromModelObject(concept)
-                        label = ""
-                        documentation = ""
-                        #extract the standard label
-                        for rel in label_relationship:
-                            if rel.toModelObject.role == "http://www.xbrl.org/2003/role/label":    #you can specify other label roles if your custom taxonomy has them, such as role="http://www.xbrl.org/2003/role/verboseLabel"
-                                label = rel.toModelObject.text
-                                break
-                        #extract the documentation
-                        for rel in documentation_relationship:
-                            if rel.toModelObject.role == "http://www.xbrl.org/2003/role/documentation":
-                                documentation = rel.toModelObject.text
-                                break
+                        label = get_label_by_role(concept, example_text_role)
+                        documentation = get_documentation_by_role(self.xbrl_model, concept)
+                        example = get_reference_by_role(concept, example_text_role)
                         fact_item = {
                             'fact': fact,
                             'concept': concept,
                             'label': label,
                             'doc': documentation,
-                            'example': get_reference_by_role(concept, example_text_role)
+                            'example': example
                         }
                         fact_items.append(fact_item)
             else:
                 raise Exception(f'xbrl_model has no facts')
         else:
             raise Exception(f'xbrl_model not loaded')
-        return fact_item
+        return fact_items
 
     # EXPORT
 

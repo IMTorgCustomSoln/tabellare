@@ -37,9 +37,9 @@ class TableFactory():
     """..."""
 
     def __init__(self, working_dir):
-        working_dir = Path(working_dir)
-        self.local_cache_path = working_dir / 'cache'
-        self.logfile_dir = working_dir / 'logs'
+        self.working_dir = Path(working_dir)
+        self.local_cache_path = self.working_dir / 'cache'
+        self.logfile_dir = self.working_dir / 'logs'
         self.options = {
             'entrypointFile': None,
             'disclosureSystemName': None, #ex: 'esef',
@@ -47,7 +47,7 @@ class TableFactory():
             'validate': True, #validate format on discovery
 
             'internetConnectivity': 'online', #'offline'
-            'xdgConfigHome': self.local_cache_path, #dir maintains discovered dts docs
+            #'xdgConfigHome': self.local_cache_path, #dir maintains discovered dts docs
             'internetLogDownloads': True, #options: log downloads to confirm cacheing
             'packages': None, #tells arelle where to find taxonomy packages (complex, multi-file xbrl taxonomies that are distributed as .zip files)
             
@@ -58,10 +58,20 @@ class TableFactory():
         }
 
     def prepare_options(self, filepath):
-        filepath = Path(filepath)
         options = copy.deepcopy(self.options)
-        options['entrypointFile'] = filepath
-        options['logFile'] = str(self.logfile_dir / filepath.stem)
+        if filepath:
+            filepath = Path(filepath)
+        else:
+            filepath = self.working_dir
+        options['entrypointFile'] = filepath.resolve()
+        logFile = self.logfile_dir / (filepath.stem + '.log')
+        if not logFile.resolve().is_file():
+            try:
+                self.logfile_dir.resolve().mkdir(parents=True)
+                logFile.resolve().touch()
+            except:
+                pass
+        options['logFile'] = logFile
         options = {k:str(v) for k,v in options.items()}
         return options
 
@@ -83,12 +93,17 @@ class TableFactory():
             path_or_str=path_or_str
         )
         return table
+    '''
     
-    def create_xbrl_taccount_table(self):
+    def create_xbrl_taccount_table(self, name=None, filepath=None, *args, **kwargs):
         """Create schema."""
+        options = self.prepare_options(filepath)
+        name = 'tacct' if not name else name
         table = Taccount(
-            options=self.options,
-            name='tacct'
+            options=options,
+            name=name,
+            path_or_str=filepath,
+            *args,
+            **kwargs
         )
         return table
-    '''

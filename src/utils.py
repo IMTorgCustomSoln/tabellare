@@ -19,7 +19,7 @@ import io
 from openpyxl import Workbook
 
 
-def create_virtual_excel_file(self, data):
+def create_virtual_excel_file(data):
     """Creates an Excel file in-memory with the necessary sheets for a taxonomy."""
     wb = Workbook()
     #create the DTS sheet
@@ -50,7 +50,11 @@ def create_virtual_excel_file(self, data):
     virtual_file = io.BytesIO()
     wb.save(virtual_file)
     virtual_file.seek(0)
-    return virtual_file
+    result = {
+        'wb': wb,
+        'virtual_file': virtual_file
+    }
+    return result
 
 
 
